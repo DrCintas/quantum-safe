@@ -16,7 +16,7 @@ An agent skill that makes a codebase **quantum-safe without breaking it**. Point
 
 It works the way a careful security engineer would:
 
-1. **Inventory:** a bundled, read-only scanner finds RSA, ECDH/X25519/DH, ECDSA/EdDSA/DSA, legacy ciphers and hashes, TLS/SSH settings that block post-quantum key exchange, crypto dependencies, and key material in the repo (never printing secrets).
+1. **Inventory:** a bundled scanner finds RSA, ECDH/X25519/DH, ECDSA/EdDSA/DSA, legacy ciphers and hashes, TLS/SSH settings that block post-quantum key exchange, crypto dependencies, and key material in the repo (never printing secrets).
 2. **Prioritize** by how long the data must stay secret ("harvest now, decrypt later" comes first).
 3. **Migrate** key exchange to hybrid **ML-KEM** (`X25519MLKEM768`), data at rest to AES-256 with PQ/KMS-wrapped keys, signatures to **ML-DSA** / **SLH-DSA**, all behind one crypto-agile module with algorithm IDs.
 4. **Verify:** tests after every change, backward-compatibility tests for old data, live TLS handshake checks, size-limit checks.
@@ -61,7 +61,7 @@ The skill asks before large or risky changes, never touches live keys or secrets
 
 ## Use the scanner on its own
 
-Python 3.9+, standard library only, read-only:
+Python 3.9+, standard library only. It reports findings and never modifies your files; the skill makes the fixes:
 
 ```bash
 python3 skills/quantum-safe/scripts/pqc_scan.py /path/to/repo                 # markdown report
@@ -101,7 +101,7 @@ skills/quantum-safe/
   references/                  loaded on demand: algorithms, inventory, crypto module, data at rest,
                                tokens/certs/signing, infrastructure, testing, report template,
                                CLAUDE.md rules, stacks/{go,python,node,java,dotnet,rust,other}.md
-  scripts/pqc_scan.py          read-only inventory scanner
+  scripts/pqc_scan.py          crypto inventory scanner
   scripts/check_tls.sh         post-quantum TLS handshake check
 tests/                         scanner regression tests + package checks
 .claude-plugin/                Claude Code plugin + marketplace manifests
