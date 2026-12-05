@@ -61,7 +61,7 @@ The skill asks before large or risky changes, never touches live keys or secrets
 
 ## Use the scanner on its own
 
-Python 3.8+, standard library only, read-only:
+Python 3.9+, standard library only, read-only:
 
 ```bash
 python3 skills/quantum-safe/scripts/pqc_scan.py /path/to/repo                 # markdown report

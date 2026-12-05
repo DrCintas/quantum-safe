@@ -52,7 +52,7 @@ Copy this checklist into your task list and work through it in order:
 
 ### 1. Inventory
 
-Run the bundled scanner from the project root (Python 3.8+, no dependencies, read-only, redacts secrets):
+Run the bundled scanner from the project root (Python 3.9+, no dependencies, read-only, redacts secrets):
 
 ```bash
 python3 <skill-dir>/scripts/pqc_scan.py . --format markdown

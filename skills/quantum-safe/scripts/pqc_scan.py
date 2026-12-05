@@ -2,7 +2,7 @@
 """
 pqc_scan.py - read-only inventory of quantum-vulnerable and legacy cryptography.
 
-Part of the `quantum-safe` agent skill. Python 3.8+, standard library only.
+Part of the `quantum-safe` agent skill. Python 3.9+, standard library only.
 
 What it does
   Walks a source tree and reports candidate uses of RSA, ECDH/X25519/DH, ECDSA/EdDSA/DSA,
