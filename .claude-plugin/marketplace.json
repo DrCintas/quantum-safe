@@ -1,6 +1,6 @@
 {
   "name": "quantum-safe",
-  "owner": { "name": "dr_cintas" },
+  "owner": { "name": "Dr. Alvaro Cintas", "url": "https://github.com/DrCintas" },
   "metadata": {
     "description": "Post-quantum migration skill for Claude Code and other Agent Skills-compatible agents."
   },

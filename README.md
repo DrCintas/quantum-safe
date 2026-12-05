@@ -119,6 +119,10 @@ Library support for post-quantum algorithms changes monthly. Contributions that 
 
 This skill helps engineers and agents do a careful migration; it is not a certification, an audit, or a guarantee. Have a qualified cryptographer review designs that protect high-value or long-lived secrets, especially anything the report marks `SECURITY-REVIEW(pqc)`.
 
+## Author
+
+Created and maintained by **Dr. Alvaro Cintas** ([@DrCintas](https://github.com/DrCintas) on GitHub, @dr_cintas on social). Issues and pull requests welcome.
+
 ## License
 
 [MIT](LICENSE) © Dr. Alvaro Cintas (@dr_cintas)
