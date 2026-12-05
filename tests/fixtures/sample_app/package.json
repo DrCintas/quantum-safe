@@ -1,0 +1,9 @@
+{
+  "name": "sample",
+  "description": "uses jose-like naming in prose: node-jose",
+  "dependencies": {
+    "node-rsa": "^1.1.1",
+    "jose": "^5.0.0",
+    "crystals-kyber": "^1.0.0"
+  }
+}

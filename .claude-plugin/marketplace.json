@@ -1,0 +1,17 @@
+{
+  "name": "quantum-safe",
+  "owner": { "name": "dr_cintas" },
+  "metadata": {
+    "description": "Post-quantum migration skill for Claude Code and other Agent Skills-compatible agents."
+  },
+  "plugins": [
+    {
+      "name": "quantum-safe",
+      "source": "./",
+      "description": "Make any codebase quantum-safe: inventory, hybrid ML-KEM key exchange, ML-DSA signatures, crypto agility, tests, and a QUANTUM_SAFE.md report.",
+      "version": "1.0.0",
+      "category": "security",
+      "keywords": ["post-quantum", "pqc", "ml-kem", "ml-dsa", "cryptography", "security"]
+    }
+  ]
+}

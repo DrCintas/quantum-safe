@@ -1,0 +1,7 @@
+[package]
+name = "sample"
+description = "a ring buffer"
+
+[dependencies]
+ring = "0.17"
+x25519-dalek = "2"
