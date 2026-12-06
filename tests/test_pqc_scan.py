@@ -6,9 +6,11 @@ Run from the repo root:  python3 -m unittest discover -s tests -v
 import io
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -248,6 +250,49 @@ class ScanFixture(unittest.TestCase):
         """The scanner file carries the ignore marker, so vendoring it doesn't flag its own patterns."""
         f, _ = pqc_scan.scan(os.path.join(ROOT, "skills", "quantum-safe", "scripts"))
         self.assertEqual([x for x in f if x.path == "pqc_scan.py"], [])
+
+
+class Regressions(unittest.TestCase):
+    """Cases the shared fixture does not cover; each uses its own temp tree."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pqcscan-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def write(self, name, text):
+        with open(os.path.join(self.root, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def test_pyca_cipher_modes(self):
+        found = pqc_scan.scan_text("c = Cipher(algorithms.AES(k), modes.ECB())", "a.py", "code")
+        self.assertEqual([(f.rule, f.severity) for f in found], [("ecb-mode", "critical")])
+        found = pqc_scan.scan_text("c = Cipher(algorithms.AES(k), modes.CBC(iv))", "a.py", "code")
+        self.assertEqual([(f.rule, f.severity) for f in found], [("cbc-unauthenticated", "low")])
+        found = pqc_scan.scan_text("c = Cipher(algorithms.AES(k), modes.GCM(iv))", "a.py", "code")
+        self.assertEqual(found, [])
+
+    def test_env_template_is_scanned_but_env_is_not(self):
+        self.write(".env", "KMS_KEY_SPEC=RSA_4096\n")
+        self.write(".env.example", "KMS_KEY_SPEC=RSA_4096\n")
+        findings, stats = pqc_scan.scan(self.root)
+        rules = {(f.path, f.rule) for f in findings}
+        self.assertIn((".env", "env-file"), rules)
+        self.assertIn((".env.example", "kms-asymmetric-spec"), rules)
+        self.assertNotIn((".env", "kms-asymmetric-spec"), rules)
+        self.assertEqual(stats["env_files_not_read"], 1)
+
+    def test_max_per_rule_truncates(self):
+        self.write("a.py", "h = md5(a)\nh = md5(b)\nh = md5(c)\n")
+        _, md = run(self.root, "--max-per-rule", "1")
+        self.assertIn("and 2 more", md)
+        self.assertEqual(md.count("| `a.py:"), 1)
+
+    def test_max_per_rule_rejects_non_positive(self):
+        for bad in ("0", "-1"):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as cm:
+                    run(self.root, "--max-per-rule", bad)
+                self.assertEqual(cm.exception.code, 2)
 
 
 if __name__ == "__main__":
