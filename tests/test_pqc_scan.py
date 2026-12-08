@@ -247,9 +247,9 @@ class ScanFixture(unittest.TestCase):
         self.assertEqual([r.id for r in pqc_scan.RULES if not r.hints], [])
 
     def test_self_scan_is_quiet(self):
-        """The scanner file carries the ignore marker, so vendoring it doesn't flag its own patterns."""
+        """The skill scripts carry the ignore marker, so vendoring them doesn't fail --fail-on high."""
         f, _ = pqc_scan.scan(os.path.join(ROOT, "skills", "quantum-safe", "scripts"))
-        self.assertEqual([x for x in f if x.path == "pqc_scan.py"], [])
+        self.assertEqual([x for x in f if x.severity != "info"], [])
 
 
 class Regressions(unittest.TestCase):
@@ -260,7 +260,9 @@ class Regressions(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
 
     def write(self, name, text):
-        with open(os.path.join(self.root, name), "w", encoding="utf-8") as fh:
+        full = os.path.join(self.root, name)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as fh:
             fh.write(text)
 
     def test_pyca_cipher_modes(self):
@@ -293,6 +295,185 @@ class Regressions(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     run(self.root, "--max-per-rule", bad)
                 self.assertEqual(cm.exception.code, 2)
+
+    # ---- A-002: secret redaction & inline PEM block suppression ----------------------
+    def test_inline_pem_private_key_body_never_printed(self):
+        pem = (
+            'KEY = """\n'
+            "-----BEGIN PRIVATE KEY-----\n"
+            "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC7o4\n"
+            "ab+RS256+cd1234567890==\n"
+            "a/X25519/b12345678901==\n"
+            "-----END PRIVATE KEY-----\n"
+            '"""\n'
+        )
+        found = pqc_scan.scan_text(pem, "leak.py", "code")
+        self.assertEqual([f.rule for f in found], ["private-key-inline"])
+        joined = "\n".join(f.snippet for f in found)
+        self.assertNotIn("ab+RS256", joined)
+        self.assertNotIn("a/X25519", joined)
+
+    def test_redact_quoted_spaces_uri_creds_bearer_and_short_secrets(self):
+        s1 = pqc_scan.redact('password = "my super secret passphrase" # rsa-oaep')
+        self.assertNotIn("super", s1)
+        self.assertNotIn("passphrase", s1)
+        s2 = pqc_scan.redact("url = 'postgres://admin:SuperSecretPass99@db.local/app?ssl=TLSv1'")
+        self.assertNotIn("SuperSecretPass99", s2)
+        s3 = pqc_scan.redact('header = "Authorization: Bearer eyJhbGciOiJub25lIn0.payload.sig"')
+        self.assertNotIn("eyJhbGci", s3)
+        s4 = pqc_scan.redact("client_secret: MyPass1")
+        self.assertNotIn("MyPass1", s4)
+
+    # ---- A-014: combined cert+key PEM bundles, PKCS#12 exports, raw .key -------------
+    def test_keyfile_bundles_bag_attributes_and_raw_key(self):
+        self.write(
+            "haproxy_bundle.pem",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+            "-----BEGIN PRIVATE KEY-----\nBBBB\n-----END PRIVATE KEY-----\n",
+        )
+        self.write(
+            "exported.pem",
+            ("Bag Attributes\n    friendlyName: prod-key\n" * 6)
+            + "-----BEGIN PRIVATE KEY-----\nCCCC\n-----END PRIVATE KEY-----\n",
+        )
+        self.write("raw.key", "opaque-raw-key-material-no-pem-header\n")
+        findings, _ = pqc_scan.scan(self.root)
+        by_path = {f.path: (f.rule, f.severity) for f in findings}
+        self.assertEqual(by_path.get("haproxy_bundle.pem"), ("private-key-file", "high"))
+        self.assertEqual(by_path.get("exported.pem"), ("private-key-file", "high"))
+        self.assertEqual(by_path.get("raw.key"), ("private-key-file", "high"))
+
+    # ---- A-015: linear-time redaction (no O(n^3) ReDoS) ------------------------------
+    def test_redact_no_redos(self):
+        import time as _time
+        t0 = _time.monotonic()
+        pqc_scan.redact("RSA " + "secret." * 550 + "!")
+        self.assertLess(_time.monotonic() - t0, 0.2)
+
+    # ---- A-017: 256-bit curve priority over P-384/P-521 ------------------------------
+    def test_256_bit_curves_prioritized_over_384_plus(self):
+        self.write("a.go", "k1, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)\n")
+        self.write("b.go", "k2, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)\n")
+        findings, _ = pqc_scan.scan(self.root)
+        ec = [f for f in findings if f.rule == "ec-signatures"]
+        self.assertEqual(len(ec), 2)
+        self.assertEqual(ec[0].path, "b.go")
+        self.assertEqual(ec[0].curve_tier, "256-bit")
+        self.assertEqual(ec[1].path, "a.go")
+        self.assertEqual(ec[1].curve_tier, "384-plus")
+
+    def test_p256_ca_cert_flagged_high(self):
+        import base64 as _b64
+        der = b"\x30\x20" + pqc_scan.OID_SECP256R1 + pqc_scan.OID_BASIC_CONSTRAINTS + b"\x04\x05\x30\x03\x01\x01\xff"
+        pem = "-----BEGIN CERTIFICATE-----\n" + _b64.b64encode(der).decode("ascii") + "\n-----END CERTIFICATE-----\n"
+        self.write("ca.crt", pem)
+        findings, _ = pqc_scan.scan(self.root)
+        self.assertTrue(any(f.rule == "p256-ca-cert" and f.severity == "high" and f.curve_tier == "256-bit" for f in findings), findings)
+
+    # ---- A-018: 12 verified false negatives ------------------------------------------
+    def test_false_negative_regressions(self):
+        cases = [
+            ("a.py", "sig = Falcon512.sign(msg)", "prestandard-pq"),
+            ("a.py", "from Crypto.Cipher import  DES", "weak-cipher-des"),
+            ("a.java", "alg = JWSAlgorithm.RS1024;", "rsa-keys-signatures"),
+            ("a.java", "alg = SignatureAlgorithm.ES128;", "ec-signatures"),
+            ("a.js", "secureProtocol: 'TLSv1_method'", "legacy-tls"),
+            ("a.go", "MinVersion: tls.VersionSSL30", "legacy-tls"),
+            ("a.rs", "let s = p256::ecdh::EphemeralSecret::random(&mut rng);", "ecdh-dh"),
+            ("a.rs", "use x_wing::EncapsulationKey;", "pq-present"),
+            ("a.py", "params = dh.generate_parameters(2, 2048)", "ecdh-dh"),
+            ("a.py", "sig = key.sign(msg, padding.PSS(mgf=None, salt_length=0), hashes.SHA256())", "rsa-keys-signatures"),
+            ("a.java", 'KeyPairGenerator.getInstance("DH")', "ecdh-dh"),
+            ("a.js", "crypto.getDiffieHellman('modp14')", "ecdh-dh"),
+            ("a.js", "padding: crypto.constants.RSA_PKCS1_PSS_PADDING", "rsa-keys-signatures"),
+            ("a.sh", "openssl genpkey -algorithm RSA -out k.pem", "rsa-keys-signatures"),
+            ("a.c", 'SSL_set1_groups_list(ssl, "X25519:P-256");', "tls-groups-pinned"),
+            ("Caddyfile", "curves x25519 secp256r1", "tls-groups-pinned"),
+            ("main.tf", 'ssl_policy = "ELBSecurityPolicy-TLS13-1-2-2021-06"', "tls-groups-pinned"),
+        ]
+        for fname, text, expected in cases:
+            kind = pqc_scan.classify(os.path.basename(fname)) or "code"
+            rules = {f.rule for f in pqc_scan.scan_text(text, fname, kind)}
+            with self.subTest(fname=fname, text=text):
+                self.assertIn(expected, rules, f"Expected {expected}, got {rules}")
+
+    def test_utf16_and_deploy_env_dir_scanned(self):
+        ps1 = os.path.join(self.root, "win.ps1")
+        with open(ps1, "wb") as fh:
+            fh.write("using System; $r = [RSA]::Create(2048)\n".encode("utf-16"))
+        self.write("deploy/env/nginx.conf", "ssl_protocols TLSv1;\n")
+        findings, _ = pqc_scan.scan(self.root)
+        paths = {(f.path, f.rule) for f in findings}
+        self.assertIn(("win.ps1", "rsa-keys-signatures"), paths)
+        self.assertIn(("deploy/env/nginx.conf", "legacy-tls"), paths)
+
+    # ---- A-036: 7 verified false positives & silent suppressions ---------------------
+    def test_false_positive_and_suppression_regressions(self):
+        # Java RSA/ECB/OAEP is RSA-OAEP, not critical ECB mode
+        java_oaep = pqc_scan.scan_text('Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")', "A.java", "code")
+        self.assertEqual({f.rule for f in java_oaep}, {"rsa-encryption"})
+        # Negated OpenSSL ciphers (!3DES:!RC4:!MD5) must not fire
+        neg = pqc_scan.scan_text("ssl_ciphers HIGH:!aNULL:!MD5:!3DES:!RC4:!SHA1;", "nginx.conf", "config")
+        self.assertEqual(neg, [])
+        # Defensive JWT alg !== 'none' and throwing on === 'none' must not fire
+        self.assertEqual(pqc_scan.scan_text("if (header.alg !== 'none') verify(t);", "a.js", "code"), [])
+        self.assertEqual(pqc_scan.scan_text("if (header.alg === 'none') throw new Error('bad');", "a.js", "code"), [])
+        # Generic encrypt_file() is not PGP
+        self.assertEqual(pqc_scan.scan_text("encrypt_file(path, aes_key)", "a.py", "code"), [])
+        # Comment containing 'auto' must not suppress a classical curve pin
+        pin = pqc_scan.scan_text("ssl_ecdh_curve prime256v1; # auto generated by terraform", "nginx.conf", "config")
+        self.assertIn("tls-groups-pinned", {f.rule for f in pin})
+        # Commented requirements.txt lines must not trigger dependency findings
+        deps = pqc_scan.scan_manifest("# Do not use pycrypto or rsa\nrequests==2.32.0 # replaces pycrypto\n", "requirements.txt", "python")
+        self.assertEqual(deps, [])
+
+    # ---- A-037: symlink escape protection --------------------------------------------
+    @unittest.skipIf(os.name == "nt", "symlinks require privilege on Windows")
+    def test_file_symlink_outside_root_is_skipped(self):
+        outside = tempfile.mkdtemp(prefix="pqcscan-out-")
+        self.addCleanup(shutil.rmtree, outside, True)
+        target = os.path.join(outside, "secret.py")
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write("rsa.generate_private_key(65537, 2048)\n")
+        os.symlink(target, os.path.join(self.root, "linked_secret.py"))
+        findings, _ = pqc_scan.scan(self.root)
+        self.assertEqual([f for f in findings if f.path == "linked_secret.py"], [])
+
+    # ---- A-038: cross-file severity alignment ----------------------------------------
+    def test_severity_alignment_ssh_rsa_hmac_sha1_and_kms(self):
+        ssh_cfg = pqc_scan.scan_text("HostKeyAlgorithms +ssh-rsa", "sshd_config", "config")
+        self.assertTrue(any(f.severity == "critical" for f in ssh_cfg), ssh_cfg)
+        ssh_neg = pqc_scan.scan_text("HostKeyAlgorithms -ssh-rsa", "sshd_config", "config")
+        self.assertEqual(ssh_neg, [])
+        hmac_f = pqc_scan.scan_text("mac = hmac.new(key, msg, hashlib.sha1)", "a.py", "code")
+        self.assertEqual([(f.rule, f.severity) for f in hmac_f], [("weak-hash-sha1", "low")])
+        kms_enc = pqc_scan.scan_text('key_usage = "ENCRYPT_DECRYPT"\nkey_spec = "RSA_2048"\n', "kms.tf", "config")
+        self.assertTrue(any(f.rule == "kms-asymmetric-spec" and f.severity == "high" for f in kms_enc), kms_enc)
+
+    # ---- A-039: CLI/ignore/output contract fixes -------------------------------------
+    def test_missing_explicit_ignore_file_exits_2(self):
+        with redirect_stderr(io.StringIO()):
+            code, _ = run(self.root, "--ignore-file", os.path.join(self.root, "does-not-exist.ignore"))
+        self.assertEqual(code, 2)
+
+    def test_pqcignore_normalizes_dot_slash_and_backslashes(self):
+        self.write("app/a.py", "rsa.generate_private_key(65537, 2048)\n")
+        self.write("app/b.py", "rsa.generate_private_key(65537, 2048)\n")
+        self.write(".pqcignore", "./app/a.py\napp\\b.py\n")
+        findings, _ = pqc_scan.scan(self.root)
+        self.assertEqual(findings, [])
+
+    def test_ignore_file_marker_must_be_header_comment(self):
+        code = "\n" * 15 + 'doc = "mention pqc-scan: ignore-file in docs"\nrsa.generate_private_key(65537, 2048)\n'
+        found = pqc_scan.scan_text(code, "a.py", "code")
+        self.assertTrue(any(f.rule == "rsa-keys-signatures" for f in found))
+
+    def test_render_text_caps_per_severity_rule_and_reports_truncation(self):
+        self.write("a.py", "h1 = md5(password)\nh2 = md5(password)\nh3 = md5(cache_key)\n")
+        _, txt = run(self.root, "--format", "text", "--max-per-rule", "1")
+        self.assertIn("[CRITICAL] weak-hash-md5", txt)
+        self.assertIn("[LOW] weak-hash-md5", txt)
+        self.assertIn("truncated", txt.lower())
 
 
 if __name__ == "__main__":
