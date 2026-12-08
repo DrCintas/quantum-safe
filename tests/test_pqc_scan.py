@@ -296,7 +296,7 @@ class Regressions(unittest.TestCase):
                     run(self.root, "--max-per-rule", bad)
                 self.assertEqual(cm.exception.code, 2)
 
-    # ---- A-002: secret redaction & inline PEM block suppression ----------------------
+    # ---- Secret redaction & inline PEM block suppression -----------------------------
     def test_inline_pem_private_key_body_never_printed(self):
         pem = (
             'KEY = """\n'
@@ -324,7 +324,7 @@ class Regressions(unittest.TestCase):
         s4 = pqc_scan.redact("client_secret: MyPass1")
         self.assertNotIn("MyPass1", s4)
 
-    # ---- A-014: combined cert+key PEM bundles, PKCS#12 exports, raw .key -------------
+    # ---- Combined cert+key PEM bundles, PKCS#12 exports, raw .key --------------------
     def test_keyfile_bundles_bag_attributes_and_raw_key(self):
         self.write(
             "haproxy_bundle.pem",
@@ -343,14 +343,14 @@ class Regressions(unittest.TestCase):
         self.assertEqual(by_path.get("exported.pem"), ("private-key-file", "high"))
         self.assertEqual(by_path.get("raw.key"), ("private-key-file", "high"))
 
-    # ---- A-015: linear-time redaction (no O(n^3) ReDoS) ------------------------------
+    # ---- Linear-time redaction (no O(n^3) ReDoS) -------------------------------------
     def test_redact_no_redos(self):
         import time as _time
         t0 = _time.monotonic()
         pqc_scan.redact("RSA " + "secret." * 550 + "!")
         self.assertLess(_time.monotonic() - t0, 0.2)
 
-    # ---- A-017: 256-bit curve priority over P-384/P-521 ------------------------------
+    # ---- 256-bit curve priority over P-384/P-521 -------------------------------------
     def test_256_bit_curves_prioritized_over_384_plus(self):
         self.write("a.go", "k1, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)\n")
         self.write("b.go", "k2, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)\n")
@@ -370,7 +370,7 @@ class Regressions(unittest.TestCase):
         findings, _ = pqc_scan.scan(self.root)
         self.assertTrue(any(f.rule == "p256-ca-cert" and f.severity == "high" and f.curve_tier == "256-bit" for f in findings), findings)
 
-    # ---- A-018: 12 verified false negatives ------------------------------------------
+    # ---- False negative regressions --------------------------------------------------
     def test_false_negative_regressions(self):
         cases = [
             ("a.py", "sig = Falcon512.sign(msg)", "prestandard-pq"),
@@ -407,7 +407,7 @@ class Regressions(unittest.TestCase):
         self.assertIn(("win.ps1", "rsa-keys-signatures"), paths)
         self.assertIn(("deploy/env/nginx.conf", "legacy-tls"), paths)
 
-    # ---- A-036: 7 verified false positives & silent suppressions ---------------------
+    # ---- False positive & silent suppression regressions -----------------------------
     def test_false_positive_and_suppression_regressions(self):
         # Java RSA/ECB/OAEP is RSA-OAEP, not critical ECB mode
         java_oaep = pqc_scan.scan_text('Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")', "A.java", "code")
@@ -427,7 +427,7 @@ class Regressions(unittest.TestCase):
         deps = pqc_scan.scan_manifest("# Do not use pycrypto or rsa\nrequests==2.32.0 # replaces pycrypto\n", "requirements.txt", "python")
         self.assertEqual(deps, [])
 
-    # ---- A-037: symlink escape protection --------------------------------------------
+    # ---- Symlink escape protection ---------------------------------------------------
     @unittest.skipIf(os.name == "nt", "symlinks require privilege on Windows")
     def test_file_symlink_outside_root_is_skipped(self):
         outside = tempfile.mkdtemp(prefix="pqcscan-out-")
@@ -439,7 +439,7 @@ class Regressions(unittest.TestCase):
         findings, _ = pqc_scan.scan(self.root)
         self.assertEqual([f for f in findings if f.path == "linked_secret.py"], [])
 
-    # ---- A-038: cross-file severity alignment ----------------------------------------
+    # ---- Cross-file severity alignment -----------------------------------------------
     def test_severity_alignment_ssh_rsa_hmac_sha1_and_kms(self):
         ssh_cfg = pqc_scan.scan_text("HostKeyAlgorithms +ssh-rsa", "sshd_config", "config")
         self.assertTrue(any(f.severity == "critical" for f in ssh_cfg), ssh_cfg)
@@ -450,7 +450,7 @@ class Regressions(unittest.TestCase):
         kms_enc = pqc_scan.scan_text('key_usage = "ENCRYPT_DECRYPT"\nkey_spec = "RSA_2048"\n', "kms.tf", "config")
         self.assertTrue(any(f.rule == "kms-asymmetric-spec" and f.severity == "high" for f in kms_enc), kms_enc)
 
-    # ---- A-039: CLI/ignore/output contract fixes -------------------------------------
+    # ---- CLI, ignore-file, and output contract fixes ---------------------------------
     def test_missing_explicit_ignore_file_exits_2(self):
         with redirect_stderr(io.StringIO()):
             code, _ = run(self.root, "--ignore-file", os.path.join(self.root, "does-not-exist.ignore"))
