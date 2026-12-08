@@ -7,10 +7,10 @@ Check: `go version` and the `go` / `toolchain` lines in `go.mod`. The `go` line 
 | `crypto/tls` `X25519MLKEM768` on by default | Go 1.24+ |
 | `crypto/mlkem` (ML-KEM-768/1024) | Go 1.24+ |
 | `crypto/tls` `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` on by default; `crypto/hpke` (RFC 9180, incl. PQ hybrid KEMs); `crypto/mlkem/mlkemtest` | Go 1.26+ |
-| `crypto/mldsa`; ML-DSA in `crypto/x509` and TLS 1.3 signature schemes | Go 1.27+ |
+| `crypto/mldsa`; ML-DSA in `crypto/x509` and TLS 1.3 signature schemes; opt-in pure `tls.MLKEM1024` (`CurvePreferences`); `crypto.MLDSAMu` for External-µ HSM/KMS signing | Go 1.27+ |
 | `golang.org/x/crypto/ssh` `mlkem768x25519-sha256` | recent x/crypto |
 
-FIPS 140-3 mode (`GOFIPS140`): some newer packages (e.g. `crypto/mldsa` in the v1.26 FIPS module) return errors. Check before relying on them in FIPS builds.
+FIPS 140-3 mode (`GOFIPS140`): `crypto/mldsa` returns errors when built against FIPS 140-3 module **`v1.0.0`** and **is supported in `GOFIPS140=v1.26.0` or later** (CMVP #5581). Check `GOFIPS140` before relying on `crypto/mldsa` in FIPS builds.
 
 ## TLS
 
@@ -24,7 +24,7 @@ cfg := &tls.Config{
 }
 ```
 
-Remove `GODEBUG=tlsmlkem=0` / `tlssecpmlkem=0` (env, `//go:debug` directives, `godebug` block in `go.mod`) unless there's a documented interop reason. Bump the `go` line in `go.mod` to at least 1.24 so the defaults apply. `http.Client`, `grpc-go` and most drivers use `crypto/tls` defaults unless given a custom `tls.Config`; search for `tls.Config{`.
+Remove `GODEBUG=tlsmlkem=0` / `tlssecpmlkem=0` (env, `//go:debug` directives, `godebug` block in `go.mod`) unless there's a documented interop reason (note: starting in Go 1.27+, those GODEBUG flags only affect `nil` `CurvePreferences` defaults and no longer override an explicit `CurvePreferences` list). Bump the `go` line in `go.mod` to at least 1.24 so the defaults apply. `http.Client`, `grpc-go` and most drivers use `crypto/tls` defaults unless given a custom `tls.Config`; search for `tls.Config{`.
 
 Verify in a test: `conn.ConnectionState().CurveID == tls.X25519MLKEM768` (field available in Go 1.25+), or run `scripts/check_tls.sh`.
 
@@ -50,7 +50,7 @@ For encrypt-to-public-key, prefer `crypto/hpke` (Go 1.26+) with a PQ hybrid KEM 
 
 ## ML-DSA (Go 1.27+)
 
-Use `crypto/mldsa`; check `go doc crypto/mldsa` for the API in your toolchain (key generation per parameter set, `Sign` with a context string option, `Verify`). Keys and signatures plug into `crypto.Signer`, `crypto/x509` and TLS 1.3. For Go < 1.27 there is no standard-library ML-DSA: upgrade, or `TODO(pqc)`; avoid unaudited third-party ML-DSA modules (pure-Go hobby implementations are common on pkg.go.dev).
+Use `crypto/mldsa`; check `go doc crypto/mldsa` for the API in your toolchain (key generation per parameter set, `Sign` with a context string option, `crypto.MLDSAMu` for External-µ KMS/HSM signers such as Cloud KMS `PQ_SIGN_ML_DSA_*_EXTERNAL_MU`, `Verify`). Keys and signatures plug into `crypto.Signer`, `crypto/x509` and TLS 1.3. For Go < 1.27 there is no standard-library ML-DSA: upgrade, or `TODO(pqc)`; avoid unaudited third-party ML-DSA modules (pure-Go hobby implementations are common on pkg.go.dev).
 
 ## Symmetric and hashes
 

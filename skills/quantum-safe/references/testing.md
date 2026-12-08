@@ -36,7 +36,7 @@ bash <skill-dir>/scripts/check_tls.sh example.com          # port 443
 bash <skill-dir>/scripts/check_tls.sh localhost:8443            # local dev server (self-signed certs are fine)
 ```
 
-It reports the negotiated group with defaults, whether a PQ-only offer (`X25519MLKEM768`) succeeds, and whether a classical-only client (`X25519`) still connects. Expected result after migration: PQ offer succeeds, classical still succeeds.
+It reports the negotiated group with defaults (which must prefer a PQ hybrid), whether a PQ-only offer (`X25519MLKEM768`, or `SecP384r1MLKEM1024` with `--also-p384`) succeeds, and whether a classical-only client (`X25519/P-256/P-384`) still connects. Exit codes: `0` pass (PQ preferred + classical fallback works), `1` fail/warn, `2` usage or local OpenSSL `< 3.5`, `3` connection failed.
 
 Manual equivalent:
 
@@ -74,4 +74,4 @@ Example GitHub Actions step that fails on new high/critical findings:
   run: python3 tools/pqc_scan.py . --fail-on high --format markdown
 ```
 
-Copy `scripts/pqc_scan.py` into the repo (e.g. `tools/`) so CI doesn't depend on a local skill install. Accepted exceptions go in a `.pqcignore` file at the repo root, one `path:line` or `path` glob per line, each with a `# reason` comment.
+Copy `scripts/pqc_scan.py` and `scripts/pqc_rules.py` into the repo (e.g. `tools/`) so CI doesn't depend on a local skill install. Accepted exceptions go in a `.pqcignore` file at the repo root, one `path:line` or `path` glob per line, each with a `# reason` comment.

@@ -24,7 +24,7 @@ It works the way a careful security engineer would:
 
 <p align="center"><img src="docs/images/workflow.png" alt="Workflow: inventory, prioritize, migrate, verify, report" width="100%"></p>
 
-Facts current as of **December 2026**: FIPS 203/204/205, NIST IR 8547 (final), RFC 10024 hybrids, RFC 9964 (ML-DSA in JOSE/COSE), the NSA's Dec 2026 *Immediate Actions to Push Toward Post-Quantum* advisory, OpenSSL 3.5+/4.x, Go 1.24–1.27, JDK 24–27, .NET 10, Node 24+, pyca/cryptography 48+, OpenSSH 10.x.
+Facts current as of **December 2026**: FIPS 203/204/205, SP 800-227 (final), NIST IR 8547 (final, Oct 27, 2026) & NIST Dec 3 accelerated-timeline notice, EO 14412 / OMB M-26-15, RFC 10024 hybrids, RFC 9964 (JOSE/COSE ML-DSA), RFC 10073 (Composite ML-DSA X.509), RFC 9980 (OpenPGP PQC), NSA PP-26-4956 (Dec 2, 2026), Anthropic + OpenAI Dec 5 joint disclosure, Anthropic Nov 30 lattice papers & CIRG assessment, Google Quantum AI (Mar 2026) & Chrome's March 15, 2027 ECDSA P-256 CA distrust / Merkle Tree Certificates, OpenSSL 3.5+/4.1, Go 1.24–1.27, JDK 25.0.5+/27, .NET 10/11, Node 24.5+, pyca/cryptography 48–51+, libsodium 1.0.22+ / PHP 8.6, OpenSSH 10.6p2.
 
 ## Install
 
@@ -83,7 +83,7 @@ bash skills/quantum-safe/scripts/check_tls.sh example.com
 
 <p align="center"><img src="docs/images/tls.png" alt="check_tls.sh against a PQ-ready server and a classical-only server" width="100%"></p>
 
-<sub>Real output: a public server that negotiates hybrid <code>X25519MLKEM768</code>, and a local classical-only server. Exit code 0 on pass, 1 on fail, so it works in CI.</sub>
+<sub>Real output: a public server that negotiates hybrid <code>X25519MLKEM768</code>, and a local classical-only server. Exit codes: <code>0</code> pass (PQ preferred + classical fallback works), <code>1</code> fail/warn, <code>2</code> usage or OpenSSL &lt; 3.5, <code>3</code> connection failed.</sub>
 
 ## Design principles
 
@@ -102,6 +102,7 @@ skills/quantum-safe/
                                tokens/certs/signing, infrastructure, testing, report template,
                                CLAUDE.md rules, stacks/{go,python,node,java,dotnet,rust,other}.md
   scripts/pqc_scan.py          crypto inventory scanner
+  scripts/pqc_rules.py         scanner rule tables and dependency catalogs
   scripts/check_tls.sh         post-quantum TLS handshake check
 tests/                         scanner regression tests + package checks
 .claude-plugin/                Claude Code plugin + marketplace manifests

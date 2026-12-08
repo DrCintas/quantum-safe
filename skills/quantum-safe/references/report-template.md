@@ -63,6 +63,7 @@ Every `TODO(pqc)` in the code appears in this table.
 
 ## References
 
-- FIPS 203 / 204 / 205; NIST IR 8547 (final, Oct 2026): deprecate quantum-vulnerable 112-bit public-key algorithms after 2030, disallow after 2035
+- FIPS 203 / 204 / 205; NIST IR 8547 (final, Oct 27, 2026): deprecate all quantum-vulnerable public-key algorithms after 2030, disallow after 2035 (NIST Dec 3, 2026 announced a forthcoming revised, more aggressive timeline)
+- EO 14412 / OMB M-26-15; NSA PP-26-4956 (Dec 2, 2026); Anthropic + OpenAI joint disclosure (Dec 5, 2026); Chrome ECDSA P-256 CA distrust (March 15, 2027)
 - <Library docs/versions relied on>
 ```

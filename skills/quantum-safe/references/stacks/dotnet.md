@@ -4,19 +4,19 @@ Check: `dotnet --info` (SDK and runtime), `<TargetFramework>` in project files, 
 
 | Feature | Version / platform |
 |---|---|
-| `MLKem` (ML-KEM, FIPS 203) | .NET 10+; not `[Experimental]` as a type, some members are |
-| `MLDsa`, `SlhDsa` | .NET 10+, `[Experimental]` (diagnostic `SYSLIB5006`) |
-| `CompositeMLDsa` | .NET 10+, `[Experimental]`, draft format (changed between draft-07 and draft-08); **Microsoft says don't depend on it in production** |
-| Platform support | Linux with OpenSSL 3.5+, Windows with CNG PQC support. **Not macOS** in .NET 10 (Apple frameworks) |
+| `MLKem` (FIPS 203), `MLDsa` (FIPS 204) | .NET 10+; **not** `[Experimental]` as types (`GenerateKey`/`Encapsulate`/`Decapsulate`/`SignData`/`VerifyData` are stable). PKCS#8/SPKI/PEM members carried `SYSLIB5006` in .NET 10 and **stabilized in .NET 11** (Nov 2026); only `SignMu`/`SignPreHash` remain `SYSLIB5006` |
+| `SlhDsa` (FIPS 205), `CompositeMLDsa`, `CompositeMLKem` (.NET 11) | Class-level `[Experimental("SYSLIB5006")]`. `CompositeMLDsa` targets pre-RFC drafts — **Microsoft says don't depend on it in production** |
+| `.NET 11` GA additions (Nov 2026) | `Hpke` (`SYSLIB5009`), `CompositeMLKem` (`SYSLIB5006`), CMS ML-KEM encryption, stabilized `MLKem`/`MLDsa` PKCS#8/SPKI/PEM |
+| Platform support | Linux with OpenSSL 3.5+/4.x, Windows with CNG PQC support. **Not macOS** in .NET 10 **or .NET 11** (Apple frameworks `NotSupported`) |
 | Older TFMs | `Microsoft.Bcl.Cryptography` package exposes some of these types downlevel; check its docs |
-| TLS (`SslStream`, Kestrel, `HttpClient`) hybrid groups | Comes from the OS TLS stack (OpenSSL 3.5+ on Linux; Windows Schannel per Windows version). Not configured by .NET code in most apps |
+| TLS (`SslStream`, Kestrel, `HttpClient`) hybrid groups | Comes from the OS TLS stack (OpenSSL 3.5+ on Linux; Windows Schannel on Windows). **Windows 11 / Server 2025 Schannel hybrid ML-KEM (`x25519_mlkem768`) is disabled by default** — opt in via `Enable-TlsEccCurve x25519_mlkem768 -Position 0` or GPO |
 
 Always check `MLKem.IsSupported` / `MLDsa.IsSupported` / `SlhDsa.IsSupported` at startup and fail loudly (or keep the classical path + `TODO(pqc)`) when false. Suppressing `SYSLIB5006` is acceptable with a comment explaining the decision; record it in the report.
 
 ## TLS
 
 - Linux containers: use a base image with OpenSSL 3.5+ (check `openssl version` in the image; e.g. newer Debian/Ubuntu/Azure Linux releases). Kestrel and `HttpClient` then negotiate hybrid groups by default.
-- Windows: Schannel decides; check current Windows Server release notes for ML-KEM hybrid support. Document.
+- Windows: Schannel decides. Windows 11 and Windows Server 2025 ship hybrid ML-KEM (`x25519_mlkem768`) **disabled by default** — enable it explicitly via `Enable-TlsEccCurve x25519_mlkem768 -Position 0` or Group Policy and verify with `scripts/check_tls.sh`. Document.
 - Remove code that restricts cipher suites/curves via `CipherSuitesPolicy` or registry/OpenSSL config overrides unless required.
 
 ## ML-KEM
@@ -38,14 +38,12 @@ Check exact member names against the docs for your .NET version (APIs were refin
 ## ML-DSA / SLH-DSA
 
 ```csharp
-#pragma warning disable SYSLIB5006 // ML-DSA is experimental in .NET 10; reviewed, see QUANTUM_SAFE.md
 using MLDsa key = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
 byte[] sig = key.SignData(message, context: "myapp/license/v1"u8.ToArray());
 bool ok = key.VerifyData(message, sig, context: "myapp/license/v1"u8.ToArray());
-#pragma warning restore SYSLIB5006
 ```
 
-Store keys in standard SPKI/PKCS#8 (`ExportSubjectPublicKeyInfo`, `ExportPkcs8PrivateKey`), never custom formats. Signatures are not interoperable across Composite ML-DSA drafts; avoid composite in persisted data.
+Store keys in standard SPKI/PKCS#8 (`ExportSubjectPublicKeyInfo`, `ExportPkcs8PrivateKey` — these export/import members emit `SYSLIB5006` on `.NET 10` only and are stabilized in `.NET 11`; `SlhDsa`/`CompositeMLDsa` require `SYSLIB5006` at class level), never custom formats. Avoid `CompositeMLDsa` in persisted data until libraries target RFC 10073.
 
 ## Symmetric, hashes, randomness
 

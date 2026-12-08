@@ -4,12 +4,12 @@ Check: `java -version` (runtime, and the vendor), Gradle/Maven `release`/`toolch
 
 | Feature | Version |
 |---|---|
-| `KEM` API + ML-KEM-512/768/1024 (JEP 496) | JDK 24+ |
+| `KEM` API (JEP 452, JDK 21+) + ML-KEM-512/768/1024 (JEP 496, JDK 24+) | JDK 21+ (`KEM` API) / JDK 24+ (ML-KEM provider) |
 | ML-DSA-44/65/87 via `KeyPairGenerator`/`Signature`/`KeyFactory` (JEP 497) | JDK 24+ (vendors may build it differently; check `Security.getProviders()`) |
-| JSSE TLS 1.3 hybrid `X25519MLKEM768` (default, preferred), plus `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` (JEP 527) | JDK 27 (Oct 2026). Oracle announced backports to LTS releases (JDK 25 first); check your vendor's release notes for whether your update has it |
-| Bouncy Castle ML-KEM, ML-DSA, SLH-DSA, composite, PQ TLS (BCJSSE) | BC 1.79+ (check current release notes) |
+| JSSE TLS 1.3 hybrid `X25519MLKEM768` (default, preferred), plus opt-in `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` (JEP 527) | JDK 27 (Sep 2026) and backported to **Oracle JDK 25.0.5+** (Oct 2026; JDK 21/17 planned H1 2027). Note: `SecP256r1MLKEM768` & `SecP384r1MLKEM1024` are **disabled by default** — opt in via `jdk.tls.namedGroups` / `setNamedGroups` |
+| Bouncy Castle ML-KEM, ML-DSA, SLH-DSA, composite, PQ TLS (BCJSSE) | BC 1.79+ (BC 1.80+ for keytool/BCJSSE) |
 
-LTS reality: most production apps run JDK 17 or 21, which have none of the built-in PQ features. Options: upgrade to a JDK with the features (preferred), use Bouncy Castle (mature, widely used provider), or terminate TLS at a PQ-capable proxy in front of the JVM. Record the choice in the report.
+LTS reality: JDK 25.0.5+ LTS already has JEP 527 hybrid PQ TLS (check your vendor build), while JDK 21 LTS has the `KEM` API (JEP 452) without built-in ML-KEM/ML-DSA providers and JDK 17 has neither. Options: upgrade to JDK 25.0.5+/27 (preferred), use Bouncy Castle (mature, widely used provider), or terminate TLS at a PQ-capable proxy in front of the JVM. Record the choice in the report.
 
 ## TLS (JSSE)
 
@@ -56,7 +56,7 @@ Check the JDK docs for context-string support in your version. Keys encode as st
 
 - **JJWT, Nimbus JOSE+JWT, Auth0 java-jwt, Spring Security OAuth2:** check ML-DSA JWS support in the installed version; Nimbus and BC-backed stacks tend to lead. Otherwise `kid` agility + `TODO(pqc)`.
 - **AWS SDK for Java v2:** the AWS CRT HTTP client supports hybrid PQ TLS to AWS endpoints; check the SDK docs.
-- **Android:** Conscrypt/BoringSSL in the OS decides TLS; PQ depends on Android version. App-level PQ via BC. Document device support.
+- **Android:** Conscrypt (`com.android.conscrypt`) is a Project Mainline module updated via Google Play System Updates on Android 10+ (independently of OS version); apps can also bundle `conscrypt-android` 2.10.0+. Android 17 adds hardware-backed Keystore `ML-DSA-65/87`; app-level PQ via Bouncy Castle or Google Tink (`tink-java` v1.24+ ships ML-DSA/SLH-DSA). Document device support.
 
 ## Grep hints
 
