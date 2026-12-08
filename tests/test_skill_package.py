@@ -3,11 +3,15 @@
 import json
 import os
 import re
+import stat
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL_DIR = os.path.join(ROOT, "skills", "quantum-safe")
 SKILL_MD = os.path.join(SKILL_DIR, "SKILL.md")
+sys.path.insert(0, os.path.join(SKILL_DIR, "scripts"))
+import pqc_scan  # noqa: E402
 
 
 def read(path):
@@ -19,9 +23,29 @@ def frontmatter(text):
     m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
     assert m, "SKILL.md must start with YAML frontmatter"
     fields = {}
+    key = None
+    buf = []
     for line in m.group(1).splitlines():
-        k, _, v = line.partition(":")
-        fields[k.strip()] = v.strip()
+        if key is not None and (line.startswith((" ", "\t")) or not line.strip()):
+            buf.append(line.strip())
+            continue
+        if key is not None:
+            fields[key] = " ".join(x for x in buf if x).strip()
+            key, buf = None, []
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        k, sep, v = line.partition(":")
+        assert sep, f"Malformed frontmatter line: {line!r}"
+        k = k.strip()
+        v = v.strip()
+        if v in {">", ">-", "|", "|-"}:
+            key, buf = k, []
+        else:
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in {'"', "'"}:
+                v = v[1:-1]
+            fields[k] = v
+    if key is not None:
+        fields[key] = " ".join(x for x in buf if x).strip()
     return fields
 
 
@@ -54,6 +78,8 @@ class SkillPackage(unittest.TestCase):
     def test_cross_references_in_reference_files(self):
         ref_dir = os.path.join(SKILL_DIR, "references")
         names = set()
+        if os.path.isfile(SKILL_MD):
+            names.add("SKILL.md")
         for dirpath, _, files in os.walk(ref_dir):
             names |= set(files)
         for dirpath, _, files in os.walk(ref_dir):
@@ -75,6 +101,8 @@ class SkillPackage(unittest.TestCase):
         for fn in ("pqc_scan.py", "check_tls.sh"):
             path = os.path.join(SKILL_DIR, "scripts", fn)
             self.assertTrue(os.access(path, os.X_OK), fn)
+            if os.name != "nt":
+                self.assertTrue(bool(os.stat(path).st_mode & stat.S_IXUSR), fn)
 
     def test_plugin_manifests(self):
         plugin = json.loads(read(os.path.join(ROOT, ".claude-plugin", "plugin.json")))
@@ -82,6 +110,30 @@ class SkillPackage(unittest.TestCase):
         self.assertEqual(plugin["name"], "quantum-safe")
         self.assertEqual(market["plugins"][0]["name"], "quantum-safe")
         self.assertEqual(plugin["version"], market["plugins"][0]["version"])
+        self.assertEqual(pqc_scan.__version__, plugin["version"])
+        src = os.path.normpath(os.path.join(ROOT, market["plugins"][0]["source"]))
+        self.assertTrue(os.path.isfile(os.path.join(src, ".claude-plugin", "plugin.json")))
+        self.assertTrue(os.path.isfile(os.path.join(src, "skills", "quantum-safe", "SKILL.md")))
+
+    def test_single_file_length_cap(self):
+        """Every source, test, workflow, and documentation file stays <= 1000 lines."""
+        checked_ext = {".py", ".sh", ".md", ".yml", ".yaml", ".json"}
+        for dirpath, dirnames, files in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in {".git", "__pycache__", ".venv", "venv"}]
+            for fn in files:
+                if os.path.splitext(fn)[1].lower() not in checked_ext:
+                    continue
+                path = os.path.join(dirpath, fn)
+                lines = read(path).splitlines()
+                rel = os.path.relpath(path, ROOT)
+                self.assertLessEqual(len(lines), 1000, f"{rel} has {len(lines)} lines (>1000)")
+
+    def test_ci_actions_pinned_by_sha(self):
+        workflow = read(os.path.join(ROOT, ".github", "workflows", "test.yml"))
+        uses = re.findall(r"uses:\s*([^\s#]+)", workflow)
+        self.assertTrue(uses)
+        for ref in uses:
+            self.assertRegex(ref, r"^[^@]+@[0-9a-f]{40}$", f"Unpinned GitHub Action: {ref}")
 
 
 if __name__ == "__main__":

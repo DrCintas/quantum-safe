@@ -6,9 +6,10 @@ Check: `python -c "import ssl, sys; print(sys.version); print(ssl.OPENSSL_VERSIO
 |---|---|
 | `ssl` hybrid TLS by default | Python linked against OpenSSL 3.5+ (python.org builds/distro/container image decide) |
 | `ssl.SSLContext.set_groups()` / `get_groups()` (multiple groups, PQ) | Python 3.15+ |
-| pyca/cryptography ML-KEM, ML-DSA | 47.0 (AWS-LC/BoringSSL builds), 48.0+ with OpenSSL 3.5+ (incl. official wheels) |
-| pyca/cryptography ML-DSA external-mu (`sign_mu`), KEM `enc_length()` | 49.0+ |
-| pyca/cryptography SLH-DSA | not yet (as of 49.x); check changelog |
+| pyca/cryptography ML-KEM, ML-DSA, and `hazmat.primitives.hpke` (`KEM.MLKEM768_X25519`, `KEM.MLKEM1024_P384`) | 47.0 (AWS-LC/BoringSSL builds), 48.0+ with OpenSSL 3.5+ (incl. official wheels) |
+| pyca/cryptography ML-DSA external-mu (`sign_mu`), `hpke.KEM.enc_length()` | 49.0+ |
+| pyca/cryptography `MLDSAMuHasher` & default X.509 ML-DSA verification (50.0); `MLDSA44Ed25519*Key` & OpenSSL 4.1.1 wheels (51.0.1) | 50.0–51.x |
+| pyca/cryptography SLH-DSA | not yet (as of 51.x); check changelog |
 
 ## TLS
 
@@ -18,9 +19,9 @@ Check: `python -c "import ssl, sys; print(sys.version); print(ssl.OPENSSL_VERSIO
 - Remove code that narrows groups: `ctx.set_ecdh_curve("prime256v1")` overrides the defaults with a single classical curve. On 3.15+ use `ctx.set_groups("X25519MLKEM768:X25519:prime256v1")` if you must set a list; otherwise delete the call.
 - `uvicorn`/`gunicorn`/`hypercorn` terminating TLS use `ssl` too; usually TLS is terminated at a proxy instead (see `infrastructure.md`).
 
-## ML-KEM / ML-DSA with pyca/cryptography (48+)
+## ML-KEM / ML-DSA / HPKE with pyca/cryptography (48+)
 
-Module names are under `cryptography.hazmat.primitives.asymmetric` (`mlkem`, `mldsa`). Check the installed version's docs for the exact class names (e.g. `MLKEM768PrivateKey.generate()`, `public_key().encrypt()` → `(shared_secret, ciphertext)`, `private_key.decrypt(ciphertext)`; `MLDSA65PrivateKey.generate()`, `.sign(data, context=...)`, `public_key().verify(sig, data, ...)`). Always guard availability:
+For hybrid app-level encryption, prefer `cryptography.hazmat.primitives.hpke.Suite` with `KEM.MLKEM768_X25519` or `KEM.MLKEM1024_P384` (RFC 9180) over hand-assembling ML-KEM + AEAD. Raw primitive modules live under `cryptography.hazmat.primitives.asymmetric` (`mlkem`, `mldsa`): `MLKEM768PrivateKey.generate()`, `public_key().encapsulate()` → `(shared_secret, ciphertext)`, `private_key.decapsulate(ciphertext)`; `MLDSA65PrivateKey.generate()`, `.sign(data, context=...)`, `public_key().verify(sig, data, ...)`. Always guard availability:
 
 ```python
 from cryptography.exceptions import UnsupportedAlgorithm

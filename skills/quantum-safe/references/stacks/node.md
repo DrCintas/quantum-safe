@@ -4,13 +4,13 @@ Check: `node -p "process.versions.node + ' openssl ' + process.versions.openssl"
 
 | Feature | Version |
 |---|---|
-| TLS hybrid `X25519MLKEM768` by default | Node versions bundling OpenSSL 3.5+ (Node 24 line onward; confirm `process.versions.openssl`) |
-| WebCrypto / `crypto` ML-KEM-512/768/1024 | Node 24.7+ (needs OpenSSL 3.5+) |
-| WebCrypto ML-DSA-44/65/87 | recent Node 24.x+ (check the `webcrypto` docs for your version) |
-| WebCrypto hybrid KEMs (e.g. `MLKEM768-X25519`, `MLKEM1024-P384`) | Node 26.10+ / 24.22+ |
-| Runtime capability check | `crypto.subtle.supports(...)` (check availability in your version) |
+| TLS hybrid `X25519MLKEM768` by default | Node versions bundling OpenSSL 3.5+ (**Node 24.5.0+** — v24.0–24.4 bundled OpenSSL 3.0.16 — Node 25+, Node 26+; confirm `process.versions.openssl`) |
+| WebCrypto ML-KEM-512/768/1024 & ML-DSA-44/65/87 | Node `v24.7.0+` (needs OpenSSL 3.5+) |
+| `node:crypto` ML-DSA / ML-KEM / SLH-DSA | ML-DSA `v24.6.0+`, ML-KEM `v24.7.0+`, SLH-DSA `v24.8.0+` (`raw-seed`/`raw-public` `v26.0.0+`; `v25.9+`/`v24.15+` require seeds for PKCS#8 import) |
+| WebCrypto hybrid KEMs (`MLKEM768-X25519`, `MLKEM768-P256`, `MLKEM1024-P384`) | Node `v26.10.0+` / `v24.22.0+` |
+| Runtime capability check | Static `SubtleCrypto.supports(operation, algorithm)` (`v24.7.0+`; guard `typeof SubtleCrypto?.supports === 'function'` — **not** `crypto.subtle.supports`) |
 
-The Node WebCrypto module is marked "active development"; pin the Node version (`engines`, `.nvmrc`, Docker tag) when relying on PQ APIs.
+The Node WebCrypto module itself is `Stability: 2 - Stable`, while its Modern Algorithms (WICG PQ) extensions are `Stability: 1.1 - Active development`; pin the Node version (`engines`, `.nvmrc`, Docker tag) when relying on PQ APIs.
 
 ## TLS
 
@@ -26,7 +26,7 @@ https.createServer({ key, cert, minVersion: 'TLSv1.2', ecdhCurve: 'X25519MLKEM76
 
 ## ML-KEM / ML-DSA
 
-Use `crypto.subtle` (WebCrypto) or `node:crypto` key generation per your Node version's docs. Algorithm names follow WebCrypto (`'ML-KEM-768'`, `'ML-DSA-65'`, hybrid `'MLKEM768-X25519'`); key formats include `spki`, `pkcs8`, `jwk`, `raw-public`, `raw-seed`. Look up the exact encapsulate/decapsulate and sign/verify method names in the docs for the installed version (the API is new and has changed between releases); write a round-trip test that pins the behavior.
+Use `crypto.subtle` (WebCrypto) or `node:crypto` key generation per your Node version's docs. Algorithm names follow WebCrypto (`'ML-KEM-768'`, `'ML-DSA-65'`, hybrid `'MLKEM768-X25519'`); key formats include `spki`, `pkcs8`, `jwk`, `raw-public`, `raw-seed` (`node:crypto` `raw-seed` arrived in `v26.0.0`, and `v25.9.0`/`v24.15.0` dropped importing seedless ML-KEM/ML-DSA PKCS#8 keys). Look up the exact encapsulate/decapsulate and sign/verify method names in the docs for the installed version and write a round-trip test that pins the behavior.
 
 Feature-detect and fail loudly rather than silently falling back:
 

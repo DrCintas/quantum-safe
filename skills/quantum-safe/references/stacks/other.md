@@ -5,7 +5,7 @@ The pattern is the same everywhere: **TLS PQ comes from the TLS library (usually
 ## PHP
 
 - TLS: PHP streams and cURL use the linked OpenSSL/libcurl; the base image decides. Check `php -i | grep -i "openssl\|curl"`. Remove `ecdh_curve` stream-context options that pin a classical curve.
-- App crypto: `openssl_*` functions (OpenSSL), `sodium_*` (libsodium; no ML-KEM/ML-DSA in core as of Dec 2026). Check whether your PHP version exposes PQ algorithms through `openssl_*` before relying on it; otherwise `TODO(pqc)`.
+- App crypto: `openssl_*` functions (OpenSSL), `sodium_*` (**`libsodium 1.0.22+`** shipped **ML-KEM-768** `crypto_kem_mlkem768_*` and **X-Wing** `crypto_kem_*` in April 2026; **PHP 8.6.0+**, Nov 2026, exposes `sodium_crypto_kem_*` in `ext/sodium`; ML-DSA/SLH-DSA are not yet in a libsodium release, `master` only). On PHP < 8.6 or for PQ signatures, check whether your PHP/OpenSSL version exposes PQ through `openssl_*`; otherwise `TODO(pqc)`.
 - Symmetric: `sodium_crypto_aead_xchacha20poly1305_ietf_*` or `openssl_encrypt('aes-256-gcm', ...)`. Passwords: `password_hash(..., PASSWORD_ARGON2ID)`. Remove `mcrypt`, `md5()`/`sha1()` for security, `openssl_public_encrypt` for new designs.
 - JWT: `firebase/php-jwt`, `lcobucci/jwt`, `web-token/jwt-framework`: check ML-DSA support.
 - Grep: `openssl_public_encrypt`, `openssl_sign(... OPENSSL_ALGO_SHA256)`, `openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA`, `sodium_crypto_box`, `phpseclib\Crypt\RSA`, `'RS256'`, `md5(`, `sha1(`, `MCRYPT_`.
@@ -19,8 +19,8 @@ The pattern is the same everywhere: **TLS PQ comes from the TLS library (usually
 
 ## C / C++
 
-- Use OpenSSL 3.5+ EVP APIs (`EVP_PKEY_encapsulate`/`EVP_PKEY_decapsulate` with `"ML-KEM-768"`, `EVP_DigestSign` with `"ML-DSA-65"` or `"SLH-DSA-SHA2-128s"`), BoringSSL, or AWS-LC. Never call low-level/deprecated APIs (`RSA_public_encrypt`, `ECDH_compute_key`).
-- TLS: `SSL_CTX_set1_groups_list(ctx, "X25519MLKEM768:X25519:P-256")` or leave defaults. Remove `SSL_CTX_set1_curves_list` calls that pin classical curves.
+- Use OpenSSL 3.5+ / **4.0–4.1 GA** EVP APIs (`EVP_PKEY_encapsulate`/`EVP_PKEY_decapsulate` with `"ML-KEM-768"`; for `"ML-DSA-65"` / `"SLH-DSA-SHA2-128s"`, prefer `EVP_PKEY_sign_message_init`/`EVP_PKEY_sign` — backwards-compatible `EVP_DigestSignInit_ex`/`EVP_DigestSign` **requires `mdname = NULL` and is one-shot only**, failing if given `"SHA256"` or `EVP_DigestSignUpdate`), BoringSSL, AWS-LC, or `libsodium 1.0.22+` (`crypto_kem_*` X-Wing / ML-KEM-768). Never call low-level/deprecated APIs (`RSA_public_encrypt`, `ECDH_compute_key`).
+- TLS: `SSL_CTX_set1_groups_list(ctx, "X25519MLKEM768:X25519:P-256")` or leave defaults (OpenSSL 4.0/4.1 also added `SecP256r1MLKEM768` to default TLS groups). Note **BoringSSL** only supports `X25519MLKEM768` and pure `MLKEM1024` (`0x0202`) — do not pass `SecP256r1MLKEM768` or `SecP384r1MLKEM1024` to BoringSSL. Remove `SSL_CTX_set1_curves_list` calls that pin classical curves.
 - OpenSSL 3.0–3.4 + oqs-provider: prototype only (oqs-provider/liboqs aren't for production). Upgrade to 3.5+ instead.
 - Embedded (mbedTLS, wolfSSL): wolfSSL has native ML-KEM/ML-DSA; mbedTLS: check current release. Constrained devices: check RAM/flash for PQ key and signature sizes.
 - Grep: `RSA_`, `EVP_PKEY_RSA`, `EVP_PKEY_EC`, `EVP_PKEY_X25519`, `ECDH_`, `DH_`, `DSA_`, `SSL_CTX_set1_curves`, `SSL_CTX_set_tmp_ecdh`, `MD5(`, `SHA1(`, `DES_`, `EVP_des_`, `EVP_rc4`, `EVP_aes_128_ecb`.
@@ -28,8 +28,8 @@ The pattern is the same everywhere: **TLS PQ comes from the TLS library (usually
 ## Mobile
 
 - **iOS/macOS (Swift):** URLSession TLS hybrid PQ support depends on the OS version (Apple added hybrid ML-KEM to TLS in its 2025 OS releases; check current docs). CryptoKit added ML-KEM and ML-DSA (and X-Wing) APIs in its 2025 OS releases; gate with `if #available(...)` and keep the classical path for older OS versions + `TODO(pqc)`. Check the current CryptoKit documentation for names.
-- **Android (Kotlin/Java):** TLS via Conscrypt/BoringSSL in the OS (Android-version dependent). App-level PQ via Bouncy Castle or Tink (check Tink's PQ status). Older devices won't get PQ TLS from the OS; consider that when estimating coverage.
-- **Certificate/public-key pinning** in apps: pinning ties you to specific keys; a future PQ cert rollout will need app updates. Note it in the report.
+- **Android (Kotlin/Java):** TLS uses **Conscrypt**, which is a **Project Mainline** APEX module (`com.android.conscrypt`) updated via Google Play System Updates independently of OS upgrades on **Android 10+** (only `<=Android 9` or non-Mainline devices lack OS PQ TLS updates; apps can bundle `conscrypt-android` 2.10.0+ as fallback, which defaults `X25519MLKEM768` since 2.7.0 and fixes CVE-2026-132784). **Android 17** adds hardware-backed Android Keystore `ML-DSA-65/87`, AVB ML-DSA, and Google Play App Signing hybrid ML-DSA APKs. App-level PQ: Bouncy Castle or **Google Tink** (ships ML-DSA/SLH-DSA in C++/Go/Java `tink-java` v1.24+, JWT ML-DSA in `tink-go` v2.8+, HPKE X-Wing in `tink-cc` v3.0+).
+- **Certificate/public-key pinning** in apps: pinning breaks under both Chrome/CA **2027-03-15 ECDSA P-256 CA replacement** and short-lived ACME-only **Merkle Tree Certificates (MTCs)**; avoid static leaf/intermediate pins and plan app updates. Note it in the report.
 - **Flutter/React Native:** TLS from the platform; app crypto via platform channels to CryptoKit/Conscrypt or vetted native libs.
 
 ## Serverless and edge

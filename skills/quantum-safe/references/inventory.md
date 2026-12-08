@@ -21,11 +21,11 @@ Severity meanings:
 
 | Severity | Meaning |
 |---|---|
-| critical | Broken today, quantum aside (MD5/SHA-1 for security, DES/3DES/RC4, ECB, SSLv3/TLS 1.0/1.1, pre-standard Kyber/Dilithium) |
-| high | Quantum-vulnerable confidentiality: harvest-now-decrypt-later exposure (RSA encryption, ECDH/DH/X25519, ECIES, sealed boxes, classical-only TLS/SSH KEX config, KMS asymmetric encryption keys) |
-| medium | Quantum-vulnerable signatures/authentication (RSA/ECDSA/EdDSA/DSA signing, JWT RS/ES/PS/EdDSA, X.509 issuance, SSH host/user keys) |
-| low | Not broken, but below target (AES-128, SHA-1 in non-security-looking context, HMAC-SHA1) |
-| info | Context worth knowing: PQ already present (good), library/dependency present, private key file present |
+| critical | Broken today, quantum aside (MD5/SHA-1 for security, DES/3DES/RC4, ECB, SSLv3/TLS 1.0/1.1, `ssh-dss`/`ssh-rsa` SHA-1 in SSH config, pre-standard Kyber/Dilithium/Falcon/HAWK) |
+| high | Quantum-vulnerable confidentiality & urgent exposures: harvest-now-decrypt-later (RSA encryption, ECDH/DH/X25519, ECIES, sealed boxes, classical-only TLS/SSH KEX config, KMS `ENCRYPT_DECRYPT`/`KEY_AGREEMENT` keys), committed private key / keystore files, and ECDSA P-256 CA certs (Chrome distrust 2027-03-15) |
+| medium | Quantum-vulnerable signatures/authentication (RSA/ECDSA/EdDSA/DSA signing, JWT RS/ES/PS/EdDSA, X.509 issuance, SSH host/user keys, KMS signing specs, liboqs/oqs-provider) |
+| low | Not broken, but below target (AES-128, CBC, SHA-1 in non-security-looking context, HMAC-SHA1) |
+| info | Context worth knowing: PQ already present (good), library/dependency present, public certificate / `.env` file present |
 
 ## Classifying each finding
 
@@ -40,7 +40,7 @@ For each confirmed finding record:
 
 Priority = confidentiality (high) × long secrecy lifetime × external exposure, first.
 
-Within the same category, rank 256-bit curves (X25519, P-256, Ed25519, secp256k1) and RSA-2048 above P-384/P-521 and RSA-3072+. The NSA's Dec 2026 advisory flags curves other than P-384/P-521, and NIST IR 8547 deprecates 112-bit-strength algorithms (RSA-2048, P-256) after 2030, earlier than the rest.
+Within the same category, rank 256-bit curves (`X25519`, `P-256`, `Ed25519`, `secp256k1`) and `RSA-2048` above `P-384`/`P-521` and `RSA-3072+`. NSA PP-26-4956 (Dec 2, 2026) flags algorithms outside CNSA 2.0/1.0 (DSA, curves other than P-384/P-521 for ECDH/ECDSA, EdDSA, deprecated DH, pairing-based crypto); Chrome distrusts ECDSA P-256 public CA chains on **2027-03-15**; and Google Quantum AI (Mar 2026) showed `<500k` physical qubits for ECDLP-256 while emphasizing that **P-384/P-521 are interim classical stopgaps only, not quantum-safe**. Final **NIST IR 8547 (Oct 27, 2026)** deprecates **all** quantum-vulnerable public-key algorithms (`>=112`-bit classical strength, including RSA-3072+, P-256 [128-bit], P-384, Ed25519) after 2030 and disallows after 2035, and NIST's Dec 3, 2026 statement announced a forthcoming revised, more aggressive deprecation timeline.
 
 ## Manual review checklist
 

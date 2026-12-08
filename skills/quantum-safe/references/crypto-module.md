@@ -99,26 +99,19 @@ crypto:
 
 ## Hybrid KEM without a library hybrid
 
-Prefer, in order: a library hybrid KEM (HPKE with an ML-KEM hybrid suite, X-Wing, `MLKEM768-X25519` in Node WebCrypto, Go `crypto/hpke`, BoringSSL/AWS-LC hybrid APIs) → pure ML-KEM-768 from a vetted library if a policy allows → the construction below.
+Prefer, in order:
+1. A **vetted library hybrid KEM**: Go `crypto/hpke`, Python `cryptography.hazmat.primitives.hpke` (`KEM.MLKEM768_X25519`, `KEM.MLKEM1024_P384`), `libsodium 1.0.22+` / PHP 8.6+ `crypto_kem_*` (X-Wing), Node WebCrypto `MLKEM768-X25519` / `MLKEM1024-P384`, `.NET 11` `Hpke`/`CompositeMLKem`, Google Cloud KMS `KEM_XWING`, Tink C++ X-Wing, or BoringSSL/AWS-LC hybrid APIs.
+2. Pure ML-KEM-768/1024 from a vetted library if policy allows.
+3. Keep the agile envelope and leave `TODO(pqc)` per `SKILL.md` Rule 6 rather than having an agent author a custom combiner (Rule 1 forbids agent-written KDF combiners).
 
-If you must combine ML-KEM and X25519 yourself, do only this, using library primitives, and **mark it for human crypto review** in code (`// SECURITY-REVIEW(pqc): hybrid KEM combiner`) and in the report:
+**Human-cryptographer escape hatch only:** if a qualified cryptographer decides to combine library ML-KEM and X25519 primitives where no library hybrid exists, follow **NIST SP 800-227 §4.6** or **X-Wing** (`draft-connolly-cfrg-xwing-kem`: `SHA3-256(ss_M || ss_X || ct_X || pk_X || XWingLabel)` with official test vectors), and mark the site `// SECURITY-REVIEW(pqc): hybrid KEM combiner` in code and in `QUANTUM_SAFE.md`. Note that a full-transcript KDF combiner binding `(ss_pq, ss_ec, ct_pq, eph_pk, pk_pq, pk_ec)` is **not wire-compatible with X-Wing** (which intentionally omits `ct_pq`/`pk_pq` and uses SHA3-256 directly).
 
-```
-(ss_pq, ct_pq)  = MLKEM768.Encapsulate(pk_pq)                 # library
-(eph_sk, eph_pk) = X25519.GenerateKey()                         # library
-ss_ec           = X25519(eph_sk, pk_ec)                         # library; reject all-zero output
-ss = HKDF-SHA-384(                                              # library
-       ikm  = ss_pq || ss_ec,
-       salt = "",
-       info = "myapp/hybrid-kem/mlkem768x25519/v1" || ct_pq || eph_pk || pk_pq || pk_ec,
-       len  = 32)
-send ct_pq || eph_pk
-```
-
-- Bind both ciphertexts and both public keys into the KDF (the X-Wing combiner shape; including the ML-KEM values too costs nothing and avoids relying on subtle ML-KEM properties).
+If implementing a human-reviewed SP 800-227 §4.6 full-transcript combiner:
+- Bind `ss_pq`, `ss_ec`, both ciphertexts (`ct_pq`, `eph_pk`), both public keys (`pk_pq`, `pk_ec`), and a fixed domain-separation label into the KDF input (or extract-then-expand per SP 800-227 §4.6.2).
+- **Decapsulation invariants:** ML-KEM decapsulation uses implicit rejection (returning a pseudorandom shared secret on invalid `ct_pq` rather than an error); validate `eph_pk` and reject all-zero `ss_ec` without creating a timing or error-differentiation oracle between the classical and PQ halves.
 - Fixed-length inputs per algorithm ID make concatenation unambiguous; if any input is variable-length, length-prefix it.
-- Use the result only as a key for an AEAD (AES-256-GCM) or as HKDF input for further keys. Never use it directly as a nonce or IV.
-- Add tests: round trip, tampered `ct_pq` fails, tampered `eph_pk` fails, wrong recipient fails.
+- Use the derived key only for an AEAD (AES-256-GCM) or as KDF input for subkeys — never directly as a nonce or IV.
+- Add tests: round trip, tampered `ct_pq` fails, tampered `eph_pk` fails, wrong recipient fails, and (for X-Wing) official spec test vectors pass.
 
 ## Anti-patterns
 
