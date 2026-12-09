@@ -195,6 +195,41 @@ class ScanFixture(unittest.TestCase):
         self.assertEqual(pqc_scan.redact("token = None"), "token = None")
         self.assertIn("[REDACTED]", pqc_scan.redact("x = " + "a1" * 30))
 
+    # ---- classify / pem_label / is_ignored ------------------------------------
+    def test_classify(self):
+        self.assertEqual(pqc_scan.classify("app.py"), "code")
+        self.assertEqual(pqc_scan.classify("main.go"), "code")
+        self.assertEqual(pqc_scan.classify("Dockerfile"), "config")
+        self.assertEqual(pqc_scan.classify("config.yaml"), "config")
+        self.assertEqual(pqc_scan.classify(".env"), "envfile")
+        self.assertEqual(pqc_scan.classify(".env.example"), "config")
+        self.assertEqual(pqc_scan.classify("id_rsa"), "keyfile")
+        self.assertEqual(pqc_scan.classify("key.pem"), "keyfile")
+        self.assertEqual(pqc_scan.classify("requirements.txt"), "manifest:python")
+        self.assertEqual(pqc_scan.classify("package.json"), "manifest:npm")
+        self.assertEqual(pqc_scan.classify("go.mod"), "manifest:go")
+        self.assertEqual(pqc_scan.classify("README.md"), "doc")
+        self.assertIsNone(pqc_scan.classify("image.png"))
+
+    def test_pem_label(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key = os.path.join(tmp, "key.pem")
+            with open(key, "w", encoding="utf-8") as fh:
+                fh.write("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n")
+            self.assertEqual(pqc_scan.pem_label(key), "RSA PRIVATE KEY")
+            with open(os.path.join(tmp, "id.pub"), "w", encoding="utf-8") as fh:
+                fh.write("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI\n")
+            self.assertEqual(pqc_scan.pem_label(os.path.join(tmp, "id.pub")), "ssh-ed25519")
+            self.assertIsNone(pqc_scan.pem_label(os.path.join(tmp, "missing.pem")))
+
+    def test_is_ignored(self):
+        ignores = [("app/*.py", None), ("src/legacy.py", 12), ("deploy/", None)]
+        self.assertTrue(pqc_scan.is_ignored("app/x.py", 5, ignores))
+        self.assertTrue(pqc_scan.is_ignored("src/legacy.py", 12, ignores))
+        self.assertFalse(pqc_scan.is_ignored("src/legacy.py", 13, ignores))
+        self.assertTrue(pqc_scan.is_ignored("deploy/f.conf", 1, ignores))
+        self.assertFalse(pqc_scan.is_ignored("other.py", 1, ignores))
+
     # ---- CLI -------------------------------------------------------------------------
     def test_json_output_shape(self):
         code, out = run(FIXTURE, "--format", "json")
